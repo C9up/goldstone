@@ -23,5 +23,8 @@ tokio = { version = "1", features = ["time", "rt-multi-thread"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-# Signing test messages with a key the test publishes in the cache.
-mail-auth = { version = "0.13", default-features = false, features = ["ring", "arc", "generate"] }
+# Base64 of the test domains' public keys, for their DKIM records: the encoder
+# mail-auth itself uses, already in the tree. The keys are made with ring
+# (Ed25519Key::generate_pkcs8): mail-auth's `generate` feature would bring in
+# the `rsa` crate, and with it RUSTSEC-2023-0071, for keys the tests never use.
+mail-builder = "1"

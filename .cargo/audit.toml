@@ -6,12 +6,7 @@
 # cannot be removed today and what upstream release lets it go.
 
 [advisories]
-ignore = [
-  # RUSTSEC-2023-0071: rsa, the Marvin attack, a timing side channel in the
-  # PRIVATE-key operation, through mail-auth. goldstone only verifies DKIM/ARC
-  # signatures, a public-key operation; the signing feature is a
-  # dev-dependency of the tests.
-  # DROP WHEN an rsa release ships the constant-time rewrite (none exists in
-  # any line today), or when mail-auth stops depending on rsa.
-  "RUSTSEC-2023-0071",
-]
+# Nothing to pass over. RUSTSEC-2023-0071 (rsa, the Marvin attack) was listed
+# while the tests built their keys with mail-auth's `generate` feature, the
+# only thing that brought `rsa` in; they now make them with ring.
+ignore = []

@@ -7,10 +7,10 @@ use goldstone_engine::auth::{
 };
 use mail_auth::common::crypto::Ed25519Key;
 use mail_auth::common::headers::HeaderWriter;
-use mail_auth::dkim::generate::DkimKeyPair;
 use mail_auth::dkim::DkimSigner;
 use mail_auth::hickory_resolver::config::{NameServerConfig, ResolverConfig, ResolverOpts};
 use mail_auth::MessageAuthenticator;
+use mail_builder::encoders::Base64Encoder;
 use std::time::Duration;
 
 const DAY: Duration = Duration::from_secs(86_400);
@@ -29,14 +29,38 @@ fn no_dns() -> MessageAuthenticator {
     MessageAuthenticator::new(config, options).unwrap()
 }
 
+/// An Ed25519 DKIM key: the private half in PKCS#8, the public half base64
+/// encoded as a DKIM record carries it.
+struct KeyPair {
+    pkcs8: Vec<u8>,
+    public: String,
+}
+
+impl KeyPair {
+    fn generate() -> Self {
+        let pkcs8 = Ed25519Key::generate_pkcs8().unwrap();
+        let public_key = Ed25519Key::from_pkcs8_der(&pkcs8).unwrap().public_key();
+        let public = String::from_utf8(Base64Encoder::new().encode(&public_key).unwrap()).unwrap();
+        Self { pkcs8, public }
+    }
+
+    fn private_key(&self) -> &[u8] {
+        &self.pkcs8
+    }
+
+    fn encoded_public_key(&self) -> &str {
+        &self.public
+    }
+}
+
 struct Domain {
-    key: DkimKeyPair,
+    key: KeyPair,
 }
 
 impl Domain {
     fn new() -> Self {
         Self {
-            key: DkimKeyPair::generate_ed25519().unwrap(),
+            key: KeyPair::generate(),
         }
     }
 
