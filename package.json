@@ -1,6 +1,6 @@
 {
   "name": "@c9up/goldstone",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Goldstone — reading mail for the Ream framework: IMAP mailboxes and inbound mail, received as hostile input",
   "license": "MIT",
   "type": "module",
@@ -38,11 +38,11 @@
     "imapflow": "^2.4.2"
   },
   "optionalDependencies": {
-    "@c9up/goldstone-linux-x64-gnu": "0.1.1",
-    "@c9up/goldstone-linux-arm64-gnu": "0.1.1",
-    "@c9up/goldstone-darwin-x64": "0.1.1",
-    "@c9up/goldstone-darwin-arm64": "0.1.1",
-    "@c9up/goldstone-win32-x64-msvc": "0.1.1"
+    "@c9up/goldstone-linux-x64-gnu": "0.1.2",
+    "@c9up/goldstone-linux-arm64-gnu": "0.1.2",
+    "@c9up/goldstone-darwin-x64": "0.1.2",
+    "@c9up/goldstone-darwin-arm64": "0.1.2",
+    "@c9up/goldstone-win32-x64-msvc": "0.1.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",

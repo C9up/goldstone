@@ -1,6 +1,6 @@
 {
   "name": "@c9up/goldstone-darwin-x64",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The darwin-x64 native engine of @c9up/goldstone, installed by it as an optional dependency.",
   "os": [
     "darwin"

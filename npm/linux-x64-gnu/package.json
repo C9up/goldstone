@@ -1,6 +1,6 @@
 {
   "name": "@c9up/goldstone-linux-x64-gnu",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The linux-x64-gnu native engine of @c9up/goldstone, installed by it as an optional dependency.",
   "os": [
     "linux"

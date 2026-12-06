@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "goldstone-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ammonia",
  "html5ever",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "goldstone-engine-napi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "goldstone-engine",
  "mail-auth",
