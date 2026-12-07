@@ -166,18 +166,3 @@ describeImap("Mailbox", () => {
 		expect(errors.length).toBeGreaterThanOrEqual(1); // the expired token was refused
 	}, 30_000);
 });
-
-describe("Mailbox — refusals that need no server", () => {
-	it("refuses a mailbox that would talk without TLS", () => {
-		expect(
-			() =>
-				new Mailbox("m", {
-					host: "h",
-					secure: false,
-					auth: { user: "u", pass: "p" },
-				}),
-		).toThrow(
-			expect.objectContaining({ code: "E_GOLDSTONE_INSECURE_CONNECTION" }),
-		);
-	});
-});

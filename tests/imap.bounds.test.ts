@@ -123,3 +123,18 @@ describe("Mailbox — watch", () => {
 		expect(seen).toEqual([1, 2, 3]);
 	});
 });
+
+describe("Mailbox — refusals that need no server", () => {
+	it("refuses a mailbox that would talk without TLS", () => {
+		expect(
+			() =>
+				new Mailbox("m", {
+					host: "h",
+					secure: false,
+					auth: { user: "u", pass: "p" },
+				}),
+		).toThrow(
+			expect.objectContaining({ code: "E_GOLDSTONE_INSECURE_CONNECTION" }),
+		);
+	});
+});

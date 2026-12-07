@@ -5,8 +5,8 @@
  *
  * GOLDSTONE_IMAP_TEST_HOST (default 127.0.0.1), GOLDSTONE_IMAP_TEST_PORT
  * (IMAPS, e.g. 3993) and GOLDSTONE_SMTP_TEST_PORT (e.g. 3025). Without a
- * port, the suites that need a server are skipped — locally only: on CI the
- * import fails instead.
+ * port, vitest.config.ts leaves the IMAP suite out of a local run, and a run
+ * that names it skips it; on CI the import fails instead.
  */
 
 import { connect, createServer, type Server, type Socket } from "node:net";
