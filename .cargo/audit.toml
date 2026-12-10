@@ -9,4 +9,5 @@
 # Nothing to pass over. RUSTSEC-2023-0071 (rsa, the Marvin attack) was listed
 # while the tests built their keys with mail-auth's `generate` feature, the
 # only thing that brought `rsa` in; they now make them with ring.
-ignore = []
+ignore = [
+]
