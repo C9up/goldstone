@@ -18,6 +18,8 @@ export class ScriptedMailbox {
 	count: number;
 	/** While the body of this UID is sent, one more message arrives. */
 	arrivesDuringFetchOf: number | undefined;
+	/** Announced on SELECT; a new value renumbers the mailbox. */
+	uidValidity = 7;
 
 	constructor(count: number, arrivesDuringFetchOf?: number) {
 		this.count = count;
@@ -82,7 +84,7 @@ export class ScriptedMailbox {
 			socket.write(`${tag} OK [CAPABILITY IMAP4rev1 UIDPLUS IDLE] in\r\n`);
 		} else if (verb === "SELECT" || verb === "EXAMINE") {
 			socket.write(
-				`* ${this.count} EXISTS\r\n* OK [UIDVALIDITY 7] v\r\n* OK [UIDNEXT ${this.count + 1}] n\r\n${tag} OK [READ-WRITE] done\r\n`,
+				`* ${this.count} EXISTS\r\n* OK [UIDVALIDITY ${this.uidValidity}] v\r\n* OK [UIDNEXT ${this.count + 1}] n\r\n${tag} OK [READ-WRITE] done\r\n`,
 			);
 		} else if (verb === "UID" && /^SEARCH/i.test(args)) {
 			const from = Number(/UID (\d+):/i.exec(args)?.[1] ?? "1");

@@ -174,6 +174,78 @@ describe("Mailbox — watch", () => {
 		await server.close();
 		expect(seen).toEqual([1, 2]);
 	});
+
+	it("keeps the checkpoint of a renumbered mailbox when an old delivery finishes", async () => {
+		const server = new ScriptedMailbox(2);
+		await server.listen();
+		const box = new Mailbox(
+			"renumbered",
+			{
+				host: "127.0.0.1",
+				port: server.port,
+				secure: false,
+				allowInsecure: true,
+				auth: { user: "u", pass: "p" },
+			},
+			{ authenticate: false },
+		);
+		boxes.push(box);
+		const seen: number[] = [];
+		let release = (): void => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started = (): void => {};
+		const first = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		let finished = (): void => {};
+		const second = new Promise<void>((resolve) => {
+			finished = resolve;
+		});
+		let renumbered = (): void => {};
+		const changed = new Promise<void>((resolve) => {
+			renumbered = resolve;
+		});
+		box.watch(
+			async (_message, { uid }) => {
+				seen.push(uid);
+				if (seen.length === 1) {
+					started();
+					await held;
+				}
+				if (seen.length === 2) finished();
+			},
+			{
+				afterUid: 0,
+				onError: (error) => {
+					if (
+						error instanceof Exception &&
+						error.code === "E_GOLDSTONE_UIDVALIDITY_CHANGED"
+					) {
+						renumbered();
+					}
+				},
+			},
+		);
+		await first;
+		// The server comes back renumbered: UIDs 1 and 2 are already there
+		// at the reopening, so watching resumes after 2.
+		server.uidValidity = 8;
+		server.dropConnections();
+		await changed;
+		release();
+		// Past the catch-up of the reopened connection.
+		await new Promise<void>((resolve) => setTimeout(resolve, 300));
+		// A new message, delivered by the catch-up of the next connection.
+		server.count = 3;
+		server.dropConnections();
+		const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+		await Promise.race([second, timeout]);
+		await box.close();
+		await server.close();
+		expect(seen).toEqual([1, 3]);
+	});
 });
 
 describe("Mailbox — refusals that need no server", () => {

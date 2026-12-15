@@ -246,12 +246,18 @@ export class Mailbox {
 					const client = await this.#open();
 					current = client;
 					const opened = await client.mailboxOpen(folder);
-					if (uidValidity !== undefined && opened.uidValidity !== uidValidity) {
+					const renumbered =
+						uidValidity !== undefined && opened.uidValidity !== uidValidity;
+					if (renumbered) {
 						report(new E_GOLDSTONE_UIDVALIDITY_CHANGED([this.name, folder]));
-						last = undefined;
 					}
 					uidValidity = opened.uidValidity;
-					if (last === undefined) last = opened.uidNext - 1;
+					// The checkpoint moves in the queue: a delivery of the old
+					// numbering still running writes its UID first, then gives
+					// way to the checkpoint of the reopened mailbox.
+					const resume = (): void => {
+						if (renumbered || last === undefined) last = opened.uidNext - 1;
+					};
 					attempt = 0;
 					await new Promise<void>((resolve, reject) => {
 						// Listening before the catch-up: the server announces
@@ -265,7 +271,12 @@ export class Mailbox {
 						wake = resolve;
 						if (stopped) resolve();
 						// A catch-up that fails reopens the connection.
-						queue = queue.then(() => deliverNew(client)).catch(reject);
+						queue = queue
+							.then(() => {
+								resume();
+								return deliverNew(client);
+							})
+							.catch(reject);
 					});
 				} catch (error) {
 					if (!stopped) report(error);
