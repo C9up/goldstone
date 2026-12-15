@@ -35,8 +35,13 @@ export class ScriptedMailbox {
 		}
 	}
 
-	async close(): Promise<void> {
+	/** Cut every open connection, as a server restart does; keep listening. */
+	dropConnections(): void {
 		for (const socket of this.#sockets) socket.destroy();
+	}
+
+	async close(): Promise<void> {
+		this.dropConnections();
 		await new Promise<void>((resolve) => this.#server.close(() => resolve()));
 	}
 

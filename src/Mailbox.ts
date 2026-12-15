@@ -202,10 +202,12 @@ export class Mailbox {
 				.filter((uid) => uid > after)
 				.sort((a, b) => a - b);
 			for (const uid of uids) {
-				if (stopped) return;
+				// A delivery that outlived its connection leaves the rest to
+				// the catch-up of the next one.
+				if (stopped || !client.usable) return;
+				let message: ReceivedMessage | undefined;
 				try {
-					const message = await this.#read(client, uid);
-					if (message) await handler(message, { uid });
+					message = await this.#read(client, uid);
 				} catch (error) {
 					report(error);
 					// The connection is gone (a server pushing more than the
@@ -219,9 +221,23 @@ export class Mailbox {
 						return;
 					}
 				}
+				if (message) {
+					try {
+						await handler(message, { uid });
+					} catch (error) {
+						// Not offered again, even when the connection went
+						// away while the handler ran.
+						report(error);
+					}
+				}
 				last = uid;
 			}
 		};
+
+		// Every delivery runs after the previous one, across connections: a
+		// handler still running when its connection is lost holds back the
+		// catch-up of the next, which then starts after the UID it handled.
+		let queue = Promise.resolve();
 
 		const run = async (): Promise<void> => {
 			let attempt = 0;
@@ -241,8 +257,6 @@ export class Mailbox {
 						// Listening before the catch-up: the server announces
 						// mail that arrives during its FETCHes, and an EXISTS
 						// nobody hears leaves the message waiting for the next.
-						// Every delivery runs after the previous one.
-						let queue = Promise.resolve();
 						client.on("exists", () => {
 							queue = queue.then(() => deliverNew(client)).catch(report);
 						});
@@ -251,7 +265,7 @@ export class Mailbox {
 						wake = resolve;
 						if (stopped) resolve();
 						// A catch-up that fails reopens the connection.
-						queue = deliverNew(client).catch(reject);
+						queue = queue.then(() => deliverNew(client)).catch(reject);
 					});
 				} catch (error) {
 					if (!stopped) report(error);
