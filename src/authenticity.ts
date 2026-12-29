@@ -27,13 +27,7 @@ import { engine, snapshot } from "./native.js";
 
 /** A check's outcome, in the words of RFC 8601. */
 export type AuthResult =
-	| "pass"
-	| "fail"
-	| "softfail"
-	| "neutral"
-	| "none"
-	| "temperror"
-	| "permerror";
+	"pass" | "fail" | "softfail" | "neutral" | "none" | "temperror" | "permerror";
 
 export type DmarcPolicy = "none" | "quarantine" | "reject" | "unspecified";
 
