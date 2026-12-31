@@ -71,7 +71,7 @@ const FETCHED: [&str; 11] = [
 /// against the application showing the mail, on a path the sender chose, and
 /// be requested with the reader's session. The attribute is removed, the
 /// element kept.
-pub fn sanitize(html: &str, remote_content: bool) -> String {
+fn sanitize(html: &str, remote_content: bool) -> String {
     static BLOCKING: OnceLock<ammonia::Builder<'static>> = OnceLock::new();
     static ALLOWING: OnceLock<ammonia::Builder<'static>> = OnceLock::new();
     let builder = if remote_content {
@@ -105,15 +105,200 @@ pub fn sanitize(html: &str, remote_content: bool) -> String {
     builder.clean(html).to_string()
 }
 
-/// Whether `html` may be handed to the sanitizer: under `max_bytes`, under
-/// [`MAX_DEPTH`], and building a tree of a size in proportion to it.
-pub fn check(html: &str, max_bytes: usize) -> Result<(), ParseError> {
+/// The named references written as their character before the HTML is
+/// parsed: the letters, spaces and punctuation mail is full of. None is
+/// ASCII, so none can write markup.
+const NAMED: [(&str, char); 61] = [
+    ("agrave", 'à'),
+    ("aacute", 'á'),
+    ("acirc", 'â'),
+    ("atilde", 'ã'),
+    ("auml", 'ä'),
+    ("aring", 'å'),
+    ("aelig", 'æ'),
+    ("ccedil", 'ç'),
+    ("egrave", 'è'),
+    ("eacute", 'é'),
+    ("ecirc", 'ê'),
+    ("euml", 'ë'),
+    ("igrave", 'ì'),
+    ("iacute", 'í'),
+    ("icirc", 'î'),
+    ("iuml", 'ï'),
+    ("ntilde", 'ñ'),
+    ("ograve", 'ò'),
+    ("oacute", 'ó'),
+    ("ocirc", 'ô'),
+    ("otilde", 'õ'),
+    ("ouml", 'ö'),
+    ("oslash", 'ø'),
+    ("oelig", 'œ'),
+    ("ugrave", 'ù'),
+    ("uacute", 'ú'),
+    ("ucirc", 'û'),
+    ("uuml", 'ü'),
+    ("szlig", 'ß'),
+    ("Agrave", 'À'),
+    ("Aacute", 'Á'),
+    ("Acirc", 'Â'),
+    ("Auml", 'Ä'),
+    ("Ccedil", 'Ç'),
+    ("Egrave", 'È'),
+    ("Eacute", 'É'),
+    ("Ecirc", 'Ê'),
+    ("Ntilde", 'Ñ'),
+    ("Ouml", 'Ö'),
+    ("Uuml", 'Ü'),
+    ("nbsp", '\u{a0}'),
+    ("ensp", '\u{2002}'),
+    ("emsp", '\u{2003}'),
+    ("thinsp", '\u{2009}'),
+    ("zwnj", '\u{200c}'),
+    ("zwj", '\u{200d}'),
+    ("shy", '\u{ad}'),
+    ("ndash", '–'),
+    ("mdash", '—'),
+    ("lsquo", '‘'),
+    ("rsquo", '’'),
+    ("ldquo", '“'),
+    ("rdquo", '”'),
+    ("laquo", '«'),
+    ("raquo", '»'),
+    ("hellip", '…'),
+    ("bull", '•'),
+    ("middot", '·'),
+    ("euro", '€'),
+    ("copy", '©'),
+    ("reg", '®'),
+];
+
+/// The references that stand for markup, and the number that says the same: a
+/// number is not looked up in the map of names.
+const MARKUP: [(&str, &str); 4] = [
+    ("amp", "&#38;"),
+    ("lt", "&#60;"),
+    ("gt", "&#62;"),
+    ("quot", "&#34;"),
+];
+
+/// What opens a text where `&eacute;` is those eight characters, and that the
+/// sanitizer keeps. (It drops the text of `script` and `style`.)
+const LITERAL_TEXT: [&str; 7] = [
+    "<![cdata[",
+    "<iframe",
+    "<noembed",
+    "<noframes",
+    "<noscript",
+    "<plaintext",
+    "<xmp",
+];
+
+fn holds_literal_text(html: &str) -> bool {
+    let bytes = html.as_bytes();
+    html.match_indices('<').any(|(at, _)| {
+        LITERAL_TEXT.iter().any(|opening| {
+            bytes
+                .get(at..at + opening.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(opening.as_bytes()))
+        })
+    })
+}
+
+/// Longest reference [`decode_references`] looks at, `&` and `;` excluded.
+const LONGEST_REFERENCE: usize = 8;
+
+/// The character of a reference, when it is one of [`NAMED`] or a number from
+/// U+00A0 up. Below, a number may write markup or a space, or stand for
+/// another character (`&#146;`): the parser decodes it.
+fn character_of(reference: &str) -> Option<char> {
+    let Some(number) = reference.strip_prefix('#') else {
+        return NAMED
+            .iter()
+            .find(|(name, _)| *name == reference)
+            .map(|&(_, character)| character);
+    };
+    let (digits, radix) = match number.strip_prefix(['x', 'X']) {
+        Some(hex) => (hex, 16),
+        None => (number, 10),
+    };
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let code = u32::from_str_radix(digits, radix).ok()?;
+    if code < 0xa0 {
+        return None;
+    }
+    char::from_u32(code)
+}
+
+/// `html` with its common character references written as the characters they
+/// stand for, or as a number for the ones of [`MARKUP`]. html5ever decodes a
+/// named one through a map, a letter at a time, and the HTML is parsed twice.
+/// HTML with a text where references are not decoded is returned as it is.
+///
+/// [`check`] and [`sanitize`] must both be given the result, never one of
+/// them the original: a tag name holding a reference would not be the same
+/// name to both.
+fn decode_references(html: &str) -> Cow<'_, str> {
+    let mut decoded = String::new();
+    let mut copied = 0;
+    if !html.contains('&') || holds_literal_text(html) {
+        return Cow::Borrowed(html);
+    }
+    for (at, _) in html.match_indices('&') {
+        let after = &html.as_bytes()[at + 1..];
+        let window = &after[..after.len().min(LONGEST_REFERENCE + 1)];
+        let Some(end) = window.iter().position(|&b| b == b';') else {
+            continue;
+        };
+        // `;` and `&` are ASCII: both ends are character boundaries.
+        let reference = &html[at + 1..at + 1 + end];
+        let number = MARKUP.iter().find(|(name, _)| *name == reference);
+        let character = character_of(reference);
+        if number.is_none() && character.is_none() {
+            continue;
+        }
+        if decoded.capacity() == 0 {
+            decoded.reserve(html.len());
+        }
+        decoded.push_str(&html[copied..at]);
+        if let Some((_, number)) = number {
+            decoded.push_str(number);
+        }
+        decoded.extend(character);
+        copied = at + end + 2;
+    }
+    if copied == 0 {
+        return Cow::Borrowed(html);
+    }
+    decoded.push_str(&html[copied..]);
+    Cow::Owned(decoded)
+}
+
+/// The HTML of a message made safe to display, or why it is not: [`check`],
+/// then [`sanitize`], on the same text.
+pub fn clean(html: &str, max_bytes: usize, remote_content: bool) -> Result<String, ParseError> {
+    // The size is the one the sender wrote, before anything is decoded.
+    check_size(html, max_bytes)?;
+    let decoded = decode_references(html);
+    check(&decoded, html.len())?;
+    Ok(sanitize(&decoded, remote_content))
+}
+
+fn check_size(html: &str, max_bytes: usize) -> Result<(), ParseError> {
     if html.len() > max_bytes {
         return Err(ParseError::HtmlTooLarge {
             size: html.len(),
             max: max_bytes,
         });
     }
+    Ok(())
+}
+
+/// Whether `html` may be handed to the sanitizer: under [`MAX_DEPTH`], and
+/// building a tree of a size in proportion to it. `sent` is the length the
+/// sender wrote, which decoding shortens: the work allowed follows it.
+fn check(html: &str, sent: usize) -> Result<(), ParseError> {
     let tags = html.bytes().filter(|&b| b == b'<').count();
     let state = Rc::new(State {
         nodes: Cell::new(0),
@@ -121,8 +306,7 @@ pub fn check(html: &str, max_bytes: usize) -> Result<(), ParseError> {
             .saturating_mul(NODES_PER_TAG)
             .saturating_add(NODES_FLOOR),
         steps: Cell::new(0),
-        max_steps: html
-            .len()
+        max_steps: sent
             .saturating_mul(STEPS_PER_BYTE)
             .saturating_add(STEPS_FLOOR),
         shape: Cell::new(0),
@@ -548,6 +732,10 @@ impl TreeSink for Measure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check(html: &str, max_bytes: usize) -> Result<(), ParseError> {
+        clean(html, max_bytes, false).map(|_| ())
+    }
     use std::time::{Duration, Instant};
 
     const MAX_BYTES: usize = 512 * 1024;
@@ -719,6 +907,84 @@ mod tests {
         );
         html.push_str("<math><annotation-xml encoding=text/html><p>m</p></annotation-xml></math>");
         assert_eq!(check(&html, MAX_BYTES), Ok(()));
+    }
+
+    /// Every reference decoded here is one the parser decodes to the same
+    /// character, in text and in an attribute.
+    #[test]
+    fn references_are_decoded_as_the_parser_does() {
+        let numbers = ["#160", "#8217", "#xe9", "#XE9", "#x1F600", "#65535"];
+        for reference in NAMED.iter().map(|(name, _)| *name).chain(numbers) {
+            let html = format!("<p title=\"a&{reference};b\">c&{reference};d</p>");
+            let decoded = decode_references(&html);
+            assert!(!decoded.contains('&'), "{reference}");
+            assert!(reference.len() <= LONGEST_REFERENCE, "{reference}");
+            assert_eq!(sanitize(&decoded, false), sanitize(&html, false));
+        }
+        assert!(NAMED.iter().all(|(_, character)| !character.is_ascii()));
+    }
+
+    #[test]
+    fn a_reference_that_could_write_markup_is_left_to_the_parser() {
+        for html in [
+            "&apos;&Tab;&NewLine;&lpar;",
+            "&#60;script&#62;&#x3c;&#32;&#9;&#0;&#146;&#159;",
+            "&eacute &nbsp&#233 &Eacut; &; &#; &#x; &#+233; &#xD800; &#x110000;",
+            "&&&;;&",
+            "é&\u{1F600};",
+        ] {
+            assert_eq!(decode_references(html), html);
+        }
+        assert_eq!(
+            decode_references("&amp;eacute;&eacute;&lt;&gt;&quot;&"),
+            "&#38;eacute;é&#60;&#62;&#34;&"
+        );
+        assert_eq!(
+            clean("&lt;script&gt;x&lt;/script&gt;&eacute;", MAX_BYTES, false).as_deref(),
+            Ok("&lt;script&gt;x&lt;/script&gt;é")
+        );
+    }
+
+    #[test]
+    fn a_reference_is_kept_where_the_parser_does_not_decode_it() {
+        for html in [
+            "<XMP>&eacute;&amp;</xmp>",
+            "<iframe>&eacute;&amp;</iframe>",
+            "<noembed>&eacute;&amp;</noembed>",
+            "<noframes>&eacute;&amp;</noframes>",
+            "<noscript>&eacute;&amp;</noscript>",
+            "<svg><![CDATA[&eacute;&amp;]]></svg>",
+            "<plaintext>&eacute;&amp;",
+        ] {
+            assert_eq!(decode_references(html), html);
+            assert_eq!(clean(html, MAX_BYTES, false), Ok(sanitize(html, false)));
+        }
+    }
+
+    /// `&eacute;` in a tag name is not decoded by the parser: checked as sent
+    /// and sanitized decoded, these tags would nest in one tree and close in
+    /// the other.
+    #[test]
+    fn the_tree_checked_is_the_tree_sanitized() {
+        let nested = "<x&eacute;></xé>".repeat(MAX_DEPTH + 1);
+        assert_eq!(
+            super::check(&nested, nested.len()),
+            Err(ParseError::HtmlTooDeep { max: MAX_DEPTH })
+        );
+        assert_eq!(clean(&nested, MAX_BYTES, false).as_deref(), Ok(""));
+        let closed_only_as_sent = "<x&eacute;></x&eacute;>".repeat(MAX_DEPTH + 1);
+        assert_eq!(
+            clean(&closed_only_as_sent, MAX_BYTES, false).as_deref(),
+            Ok("")
+        );
+    }
+
+    #[test]
+    fn the_size_refused_is_the_size_sent() {
+        assert_eq!(
+            clean(&"&eacute;".repeat(10), 79, false),
+            Err(ParseError::HtmlTooLarge { size: 80, max: 79 })
+        );
     }
 
     #[test]

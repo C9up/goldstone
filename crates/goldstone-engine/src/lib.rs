@@ -281,10 +281,10 @@ pub struct Message {
     pub headers: Vec<(String, String)>,
     pub text: Option<String>,
     /// Sanitized for display: no script, no event handler, no
-    /// `javascript:` URL, no URL without a scheme (see [`html::sanitize`]).
+    /// `javascript:` URL, no URL without a scheme (see [`html::clean`]).
     pub html: Option<String>,
     /// Why there is no `html` although the message has an HTML body: it
-    /// broke a bound of [`html::check`], and was not sanitized.
+    /// broke a bound of [`html::clean`], and was not sanitized.
     pub html_error: Option<ParseError>,
     /// The HTML as received. Never render it.
     pub unsanitized_html: Option<String>,
@@ -389,8 +389,8 @@ pub fn message_of(
             });
     let (html, html_error) = match unsanitized_html.as_deref() {
         None => (None, None),
-        Some(raw) => match html::check(raw, limits.max_html_bytes) {
-            Ok(()) => (Some(html::sanitize(raw, policy.remote_content)), None),
+        Some(raw) => match html::clean(raw, limits.max_html_bytes, policy.remote_content) {
+            Ok(html) => (Some(html), None),
             Err(refused) => (None, Some(refused)),
         },
     };
